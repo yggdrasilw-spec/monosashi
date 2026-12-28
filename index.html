@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>長さの学習アプリ（cm・mm対応／拡大縮小対応）</title>
   <style>
     :root{
@@ -808,7 +808,20 @@
       .result{font-size:18px;}
     }
 
-  </style>
+
+    @media(max-width:480px) {
+      .advanced-panel {
+        position:fixed; left:8px;right:8px;top:min(39dvh,260px);
+        min-width:0;max-width:none;max-height:min(55dvh,430px);
+      }
+    }
+    #moveRuler summary { cursor:pointer; padding:8px 10px; }
+    #moveRuler button { min-width:44px;min-height:44px; }
+    #rulerWrap:focus-visible { outline:3px solid #1d4ed8;outline-offset:3px; }
+    @media(prefers-reduced-motion:reduce) {
+      #measureBtn.snapped-pulse { animation:none; }
+    }
+</style>
 </head>
 <body>
   <div class="app">
@@ -829,11 +842,19 @@
         </div>
         <button id="freeMeasureBtn" class="ghost">🪄 じゆうにはかる</button>
         <button id="measureBtn" class="primary">はかる！</button>
+        <details id="moveRuler"><summary>ボタンでものさしを動かす</summary>
+          <button type="button" data-ruler-move="-1,0" aria-label="左へ">←</button>
+          <button type="button" data-ruler-move="1,0" aria-label="右へ">→</button>
+          <button type="button" data-ruler-move="0,-1" aria-label="上へ">↑</button>
+          <button type="button" data-ruler-move="0,1" aria-label="下へ">↓</button>
+          <button type="button" id="rulerCheckAlignment">位置を確かめる</button>
+        </details>
+        <button id="offsetPracticeBtn" class="ghost" type="button" hidden aria-pressed="false">0以外から はかる</button>
         <button id="answerBtn">🔍 こたえあわせ</button>
         <div id="freeAnswerPanel" class="free-answer-panel" aria-live="polite">
           <div id="answerPrompt" class="answer-prompt">目盛りを読んで入れよう</div>
-          <span id="freeCmWrap" class="answer-unit"><input id="freeCmInput" type="number" inputmode="numeric" min="0" max="30" step="1" aria-label="センチメートル"><span>cm</span></span>
-          <span class="answer-unit"><input id="freeMmInput" type="number" inputmode="numeric" min="0" max="300" step="1" aria-label="ミリメートル"><span id="freeMmUnit">mm</span></span>
+          <span id="freeCmWrap" class="answer-unit"><input id="freeCmInput" type="text" inputmode="numeric" autocomplete="off" aria-label="センチメートル"><span>cm</span></span>
+          <span class="answer-unit"><input id="freeMmInput" type="text" inputmode="numeric" autocomplete="off" aria-label="ミリメートル"><span id="freeMmUnit">mm</span></span>
           <button id="freeAnswerCheckBtn" class="primary">こたえあわせ</button>
           <button id="freeRevealBtn" class="ghost">こたえを見る</button>
           <div id="freeAnswerMessage" class="answer-message"></div>
@@ -892,7 +913,7 @@
             <div id="objectBody"></div>
           </div>
 
-          <div class="ruler-wrap bamboo" id="rulerWrap" aria-label="ものさし">
+          <div class="ruler-wrap bamboo" id="rulerWrap" role="group" tabindex="0" aria-label="ものさし。矢印キーで動かし、Enterで位置を確かめる">
 
             <!-- 竹ものさし -->
             <svg id="rulerSvg" class="ruler-svg" viewBox="0 0 5100 303" shape-rendering="geometricPrecision" preserveAspectRatio="none">
@@ -1235,6 +1256,10 @@ pointer-events:none;
   }
   // ── /問題IDシステム ─────────────────────────────
 
+  const offsetStartMm = 30;
+  let offsetPractice = false;
+  let basicMeasureCompleted = false;
+  const offsetPracticeBtn = document.getElementById('offsetPracticeBtn');
   const state = {
     zoom: 0.2,
     audioEnabled: true,
@@ -2142,7 +2167,7 @@ pointer-events:none;
       rawMm: lengthMm,
       acceptedMms: [lengthMm],
       lengthMm,
-      regionLeft: objRect.x,
+      regionLeft: offsetPractice ? objRect.x - offsetStartMm * PX_PER_MM : objRect.x,
       regionRight: objRect.x + pxPerMmReal * lengthMm,
       regionTop: objRect.y,
       regionBottom: objRect.y + objRect.h
@@ -2353,7 +2378,8 @@ pointer-events:none;
     if (subtitleText) {
       subtitleText.textContent = visible
         ? 'はかりたい2点をえらんで、ものさしで長さを読もう'
-        : 'ものさしの「0」を、はかるものの ひだりはしに合わせて、cm と mm を読もう';
+        : offsetPractice ? '左はしを3cmに合わせて、右と左の目盛りのちがいを読もう。'
+          : 'ものさしの「0」を、はかるものの ひだりはしに合わせて、cm と mm を読もう';
     }
     if (!visible) return;
     const g = getFreeGuideState();
@@ -2449,6 +2475,7 @@ pointer-events:none;
 
     // スナップ中かつ未測定のときだけ measureBtn をパルス
     measureBtn.classList.toggle('snapped-pulse', state.snapped && !state.measuring);
+    updateOffsetPracticeControl();
     if (typeof refreshFreeMeasureBtn === 'function') refreshFreeMeasureBtn();
     if (typeof refreshFreeActionUI === 'function') refreshFreeActionUI();
     updateFreeGuideUI();
@@ -2456,10 +2483,54 @@ pointer-events:none;
     applyMeasurementInteractionLock();
   }
 
+  function updateOffsetPracticeControl() {
+    offsetPracticeBtn.hidden = !basicMeasureCompleted || state.freeMeasureEnabled || state.lengthMm + offsetStartMm > RULER_MM;
+    offsetPracticeBtn.disabled = state.measuring;
+    offsetPracticeBtn.textContent = offsetPractice ? '0から はかる' : '0以外から はかる';
+    offsetPracticeBtn.setAttribute('aria-pressed', String(offsetPractice));
+  }
+
+  offsetPracticeBtn.addEventListener('click', () => {
+    offsetPractice = !offsetPractice;
+    changeZoom(0.2);
+    resetAll();
+  });
+
+  function nudgeRuler(dx, dy, size) {
+    if (state.measuring || state.freeAdjustmentAnimating || isFreeMeasureImageMode()) return;
+    state.snapped = false;
+    state.snapLocked = false;
+    state.rulerLeft = Math.max(0, Math.min(CANVAS_W, state.rulerLeft + dx * size));
+    state.rulerTop = Math.max(0, Math.min(CANVAS_H - 80, state.rulerTop + dy * size));
+    updateRulerPosition();
+    updateSurfaceStatus();
+  }
+
+  const rulerDirections = { ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1] };
+  rulerWrap.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!trySnap()) showToast(offsetPractice ? '左はしに3cmを近づけよう。' : '左はしに0を近づけよう。', 2200);
+    }
+    if (rulerDirections[e.key]) {
+      e.preventDefault();
+      nudgeRuler(...rulerDirections[e.key], e.shiftKey ? 10 * PX_PER_MM : PX_PER_MM);
+    }
+  });
+  document.querySelectorAll('[data-ruler-move]').forEach(button => {
+    button.addEventListener('click', () => nudgeRuler(...button.dataset.rulerMove.split(',').map(Number), 5 * PX_PER_MM));
+  });
+  document.getElementById('rulerCheckAlignment').addEventListener('click', () => {
+    if (!trySnap()) showToast(offsetPractice ? '左はしに3cmを近づけよう。' : '左はしに0を近づけよう。', 2200);
+  });
+
   function applyMeasurementInteractionLock() {
     // 測定中は「教材そのものを変える操作」だけ止める。
     // 見るためのズーム・スクロール・手のひら移動は自由に使えるようにする。
     const contentLocked = !!(state.measuring || state.freeAdjustmentAnimating);
+    document.querySelectorAll('#moveRuler button').forEach(button => {
+      button.disabled = contentLocked || isFreeMeasureImageMode();
+    });
     const viewLocked = !!(state.freeAdjustmentAnimating || (state.measuring && !state.measureViewInteractive));
 
     [newProblemBtn, resetBtn, modeBtn, rulerTypeBtn, readModeBtn, rerollPencilBtn, imageLoadBtn, loadFolderBtn]
@@ -2482,7 +2553,8 @@ pointer-events:none;
   }
 
   function setResult(html) {
-    resultText.innerHTML = html;
+    const calculation = offsetPractice && html ? (offsetStartMm + state.lengthMm) + 'mm − 30mm ＝ ' : '';
+    resultText.innerHTML = calculation + html;
     resultText.classList.toggle('has-result', !!html);
     if (isFreeMeasureImageMode()) state.freeAnswerShown = !!html;
   }
@@ -2824,6 +2896,7 @@ pointer-events:none;
   }
 
   function setProblem(type, lengthMm, randomizePosition = false, customLabel = null) {
+    if (lengthMm + offsetStartMm > RULER_MM) offsetPractice = false;
     // 精密選択や短区間のために自動拡大した倍率だけ、次の問題へ持ち越さない。
     restoreAutoZoom();
     const previousType = state.objectType;
@@ -2904,7 +2977,8 @@ pointer-events:none;
     const rulerCy = (state.rulerTop + 70) * z;
     const cx = objCx;
     const cy = (objCy + rulerCy) / 2;
-    const left = Math.max(0, cx - stage.clientWidth * 0.48);
+    const rulerZero = (state.rulerLeft + (state.rulerType === 'plastic' ? PLASTIC_LEFT_OFFSET : 0)) * z;
+    const left = Math.max(0, Math.min(cx - stage.clientWidth * 0.48, rulerZero - 12));
     const top = Math.max(0, cy - stage.clientHeight * 0.42);
     if (animate) animateStageScrollTo(left, top, 360);
     else { stage.scrollLeft = left; stage.scrollTop = top; }
@@ -2975,6 +3049,7 @@ pointer-events:none;
     const r = getObjectSurfaceRect();
     let anchorX = r.x;
     let anchorY = r.y + r.h;
+    if (offsetPractice) anchorX -= offsetStartMm * PX_PER_MM;
 
     if (isFreeMeasureImageMode() && state.freePointA && state.freePointB && state.freeSelectedMm != null) {
       const abs = getFreeMeasureAbsolutePoints();
@@ -3019,9 +3094,9 @@ pointer-events:none;
       state.snapped = true;
       state.snapLocked = true;
       updateSurfaceStatus();
-      showHint(isFreeMeasureImageMode() ? '青い点と0が そろったね！' : 'はしと0が そろったね！', 2600);
-      showToast(isFreeMeasureImageMode() ? '0がそろったよ。「④ はかる！」を おそう。' : '0がそろったよ。「はかる！」を おそう。', 2000);
-      speak('端とゼロを合わせたね');
+      showHint(offsetPractice ? '左はしと3cmが そろったね！' : isFreeMeasureImageMode() ? '青い点と0が そろったね！' : 'はしと0が そろったね！', 2600);
+      showToast(offsetPractice ? '3cmがそろったよ。「はかる！」を おそう。' : isFreeMeasureImageMode() ? '0がそろったよ。「④ はかる！」を おそう。' : '0がそろったよ。「はかる！」を おそう。', 2000);
+      speak(offsetPractice ? '端と3センチメートルを合わせたね' : '端とゼロを合わせたね');
       beep(880, 80);
       return true;
     }
@@ -3539,9 +3614,8 @@ pointer-events:none;
     if (cmWrap) cmWrap.style.display = mmOnly ? 'none' : 'inline-flex';
     if (cmInput) cmInput.value = '';
     mmInput.value = '';
-    mmInput.max = mmOnly ? '300' : '9';
     if (mmUnit) mmUnit.textContent = 'mm';
-    if (prompt) prompt.textContent = state.pendingAnswerNearestMode ? '赤い線に いちばん近い目盛りは？' : 'はかるものの右はしの目盛りは？';
+    if (prompt) prompt.textContent = offsetPractice ? '右はしの目盛り − 左はしの目盛り（3cm）は？' : state.pendingAnswerNearestMode ? '赤い線に いちばん近い目盛りは？' : 'はかるものの右はしの目盛りは？';
     if (msg) msg.textContent = mmOnly
       ? (state.pendingAnswerNearestMode ? 'いちばん近い mm の目盛りを入れよう。' : '右はしの mm の目盛りを入れよう。')
       : (state.pendingAnswerNearestMode ? 'いちばん近い目盛りを、cm と mm で入れよう。' : '何cm何mmか、自分で読んで入れよう。0になるほうは空らんでもOK。');
@@ -3566,6 +3640,7 @@ pointer-events:none;
   }
 
   function freeWrongAnswerHint(enteredMm, expectedMm, cmVal, mmVal, mmOnly) {
+    if (offsetPractice) return '右はしの目盛りから、左はしの3cm（30mm）を引こう。';
     const target = state.pendingAnswerNearestMode ? '赤い線' : 'はかるものの右はし';
     if (mmOnly) {
       if (enteredMm < expectedMm) return `少し小さく読んでいるよ。${target}より手前の目盛りを読んでいないか見てみよう。`;
@@ -3600,18 +3675,19 @@ pointer-events:none;
     const reveal = document.getElementById('freeRevealBtn');
     const mmOnly = state.measureMode === 'mmOnly';
 
-    const mmRaw = String(mmInput?.value ?? '').trim();
-    const cmRaw = String(cmInput?.value ?? '').trim();
-    // cm＋mmモードでは、0になる単位の欄は空白でも0として扱う。
-    // 例：4cmちょうど →「4cm・mm空白」、5mm →「cm空白・5mm」で正解。
-    const mmVal = (!mmOnly && mmRaw === '') ? 0 : Number.parseInt(mmRaw, 10);
-    const cmVal = (!mmOnly && cmRaw === '') ? 0 : Number.parseInt(cmRaw, 10);
-    if (!Number.isFinite(mmVal) || (!mmOnly && !Number.isFinite(cmVal))) {
-      if (msg) msg.textContent = mmOnly
-        ? '数字を入れてから、こたえあわせを押してね。'
-        : '数字を入れてね。0になるほうの単位は空白でもOKだよ。';
+    const mmRaw = String(mmInput?.value ?? '').normalize('NFKC').trim();
+    const cmRaw = String(cmInput?.value ?? '').normalize('NFKC').trim();
+    if (!(mmRaw || (!mmOnly && cmRaw))) {
+      if (msg) msg.textContent = '答えを入れてね。0になる単位は片方だけ空らんでもOK。';
       return;
     }
+    const wholeNumber = /^\d+$/;
+    if ((mmRaw && !wholeNumber.test(mmRaw)) || (!mmOnly && cmRaw && !wholeNumber.test(cmRaw))) {
+      if (msg) msg.textContent = mmOnly ? 'mmを整数で入れてね。' : 'cmとmmは、分けて整数で入れてね。';
+      return;
+    }
+    const mmVal = Number(mmRaw);
+    const cmVal = mmOnly ? 0 : Number(cmRaw);
     if (mmOnly) {
       if (mmVal < 0 || mmVal > RULER_MM) {
         if (msg) msg.textContent = `0〜${RULER_MM}の数字を入れてね。`;
@@ -3624,12 +3700,21 @@ pointer-events:none;
       }
     }
     const enteredMm = mmOnly ? mmVal : cmVal * 10 + mmVal;
+    if (enteredMm > RULER_MM) {
+      if (msg) msg.textContent = 'ものさしで はかれる長さは30cm（300mm）までだよ。';
+      return;
+    }
     const accepted = state.pendingAcceptedMms?.length ? state.pendingAcceptedMms : [state.pendingAnswerMm];
     if (accepted.includes(enteredMm)) {
       state.resolvedAnswerMm = enteredMm;
+      if (!offsetPractice && !state.pendingAnswerNearestMode) basicMeasureCompleted = true;
+      updateOffsetPracticeControl();
       if (msg) msg.textContent = accepted.length > 1 ? '正解！ ちょうど目盛りのまんなかくらいなので、どちらの読み方でもOKだよ。' : '正解！';
       beep(1040, 90, 'triangle', 0.04);
-      setTimeout(resolvePendingAnswer, 260);
+      const pending = _answerResolve;
+      setTimeout(() => {
+        if (pending && _answerResolve === pending) resolvePendingAnswer();
+      }, 260);
       return;
     }
 
@@ -3661,7 +3746,7 @@ pointer-events:none;
   ['freeCmInput','freeMmInput'].forEach(id => {
     const input = document.getElementById(id);
     if (input) input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); checkFreeAnswer(); }
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); checkFreeAnswer(); }
     });
   });
 
@@ -4053,6 +4138,7 @@ pointer-events:none;
     freeMeasureBtn.addEventListener('click', () => {
       closeAdvancedSettings();
       state.freeMeasureEnabled = !state.freeMeasureEnabled;
+      if (state.freeMeasureEnabled) offsetPractice = false;
       if (!state.freeMeasureEnabled) {
         state.longestChallenge = false;
         restoreAutoZoom();
@@ -4198,8 +4284,8 @@ pointer-events:none;
         : (state.rulerType === 'plastic'
             ? 'はかるものの左はしに、0を あわせてね。'
             : 'はかるものの左はしに、0を あわせてね。');
-      showToast(msg, 2200);
-      speak('はしとゼロをあわせよう');
+      showToast(offsetPractice ? 'はかるものの左はしに、3cmを あわせてね。' : msg, 2200);
+      speak(offsetPractice ? '左端に3センチメートルを合わせよう' : 'はしとゼロをあわせよう');
       return;
     }
     animateMeasurement();
