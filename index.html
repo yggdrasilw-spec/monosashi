@@ -871,7 +871,7 @@
             <button id="imageLoadBtn">画像を読み込む</button>
             <input id="imageInput" type="file" accept="image/*" style="display:none">
             <button id="loadFolderBtn" title="同フォルダのPNGを問題ID4以降に自動追加">📁 PNGフォルダ読み込み</button>
-          <span data-edu-feedback="edu-app-5" data-edu-title="ものさし使い方アプリ" data-edu-version="e366f42" data-edu-compact="" data-edu-icon-only=""></span>
+          <span data-edu-feedback="edu-app-5" data-edu-title="ものさし使い方アプリ" data-edu-version="portfolio-review1-02c328fe8" data-edu-teacher-review="portfolio-5" data-edu-compact="" data-edu-icon-only=""></span>
           </div>
         </details>
         <button id="soundBtn" class="sound-off" aria-label="音声切り替え">🔊</button>
@@ -1728,6 +1728,18 @@ pointer-events:none;
     return `${cm}cm ${rem}mm（${mm}mm）`;
   }
 
+// edu-teacher-adapter:begin
+window.eduTeacherContext = () => {
+  const el = selector => document.querySelector(selector);
+  const unit = isFreeMeasureImageMode() ? 'free-image' : offsetPractice ? 'offset' : 'ruler';
+  const unitId = ["free-image", "offset", "ruler"].includes(unit) ? unit : undefined;
+  const problem = !state.freeMeasureEnabled && ['eraser','button'].includes(state.objectType) ? state.objectType : undefined;
+  const problemId = ["eraser", "button"].includes(problem) ? problem : undefined;
+  const step = el('.free-guide-bar.visible[data-step]')?.dataset.step;
+  const stepId = ["1", "2", "3", "4"].includes(step) ? step : undefined;
+  return {state: el('.free-guide-bar[data-step]') ? "question" : "practice", unit: unitId, problem: problemId, step: stepId};
+};
+// edu-teacher-adapter:end
   function isFreeMeasureImageMode() {
     return state.freeMeasureEnabled && state.objectType === 'image';
   }
