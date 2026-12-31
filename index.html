@@ -3628,7 +3628,10 @@ window.eduTeacherContext = () => {
     mmInput.value = '';
     if (mmUnit) mmUnit.textContent = 'mm';
     if (prompt) prompt.textContent = offsetPractice ? '右はしの目盛り − 左はしの目盛り（3cm）は？' : state.pendingAnswerNearestMode ? '赤い線に いちばん近い目盛りは？' : 'はかるものの右はしの目盛りは？';
-    if (msg) msg.textContent = mmOnly
+    if (msg && offsetPractice) {
+      const unit = mmOnly ? 'mm' : 'cmとmm';
+      msg.textContent = `右はしの目盛りから左はしの目盛りを引いて、長さを${unit}で入れよう。`;
+    } else if (msg) msg.textContent = mmOnly
       ? (state.pendingAnswerNearestMode ? 'いちばん近い mm の目盛りを入れよう。' : '右はしの mm の目盛りを入れよう。')
       : (state.pendingAnswerNearestMode ? 'いちばん近い目盛りを、cm と mm で入れよう。' : '何cm何mmか、自分で読んで入れよう。0になるほうは空らんでもOK。');
     if (reveal) reveal.classList.remove('visible');
